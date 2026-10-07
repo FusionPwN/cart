@@ -224,6 +224,13 @@ trait CheckoutFunctions
 		foreach ($this->applyableDiscounts as $discount) {
 			$discount_data = $discount['discount_data'];
 			$item_count = $discount['cart_items']->sum('quantity');
+			$discount_items = $discount['cart_items'];
+
+			if ($this instanceof Order) {
+				$discount_items = $discount_items->reject(function ($item) {
+					return $item->overridesPrice();
+				});
+			}
 
 			if ($discount['tag'] == 'oferta_percentagem') {
 				$level_count = 0;
@@ -234,20 +241,23 @@ trait CheckoutFunctions
 				$level_list = collect($level_list)->sortBy('value')->values()->all();
 				$level_list_count = 0;
 
-				foreach ($discount['cart_items'] as $item) {
-					if ($this instanceof Order && $item->overridesPrice()) {
-					} else {
-						if ($discount['tag'] == 'oferta_percentagem') {
-							for ($i = 0; $i < $item->quantity; $i++) {
-								$level_list[$level_list_count]['product_id'] = $item->product_id;
+				foreach ($discount_items as $item) {
+					if ($discount['tag'] == 'oferta_percentagem') {
+						for ($i = 0; $i < $item->quantity; $i++) {
+							$level_list[$level_list_count]['product_id'] = $item->product_id;
 
-								$level_list_count++;
-							}
+							$level_list_count++;
 						}
 					}
 				}
 
-				$unfolded_lines = collect($level_list)
+				$level_list = collect($level_list)
+					->filter(function ($item) {
+						return array_key_exists('product_id', $item);
+					})
+					->values();
+
+				$unfolded_lines = $level_list
 					->groupBy('level') // Group by 'level'
 					->flatMap(function ($items, $level) {
 						return $items->groupBy('product_id') // Group by 'product_id'
@@ -269,7 +279,17 @@ trait CheckoutFunctions
 						$treated[] = $line['product_id'];
 
 						$items = $this->items->where('product_id', $line['product_id']);
+						if ($this instanceof Order) {
+							$items = $items->reject(function ($item) {
+								return $item->overridesPrice();
+							});
+						}
+
 						$item = $items->first();
+						if (null === $item) {
+							continue;
+						}
+
 						$unfolded_count = $unfolded_lines->where('product_id', $line['product_id'])->count();
 
 						if ($unfolded_count > 1) {
