@@ -334,6 +334,23 @@ trait CheckoutFunctions
 		}
 	}
 
+	public function hasScalableDiscountItemsWithoutLevel(): bool
+	{
+		foreach ($this->applyableDiscounts as $discount) {
+			if ($discount['tag'] != 'oferta_percentagem') {
+				continue;
+			}
+
+			foreach ($discount['cart_items'] as $item) {
+				if (null === data_get($item->properties, 'discount_level')) {
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
 	private function buildScalablePercentageLevelList(object $discount_data, int $item_count): array
 	{
 		$levels = $discount_data->properties->levels ?? [];
@@ -528,7 +545,12 @@ trait CheckoutFunctions
 						$item->adjustments()->create(new DiscountFree($this, $discount_data, $free_quantity));
 						break; # break pq este desconto só vai ser aplicado 1x
 					} else if ($discount['tag'] == 'oferta_percentagem') {
-						$item->adjustments()->create(new DiscountScalablePercNum($this, $item, $discount_data, $item->properties->discount_level, $item->quantity));
+						$discountLevel = data_get($item->properties, 'discount_level');
+						if (null === $discountLevel) {
+							continue;
+						}
+
+						$item->adjustments()->create(new DiscountScalablePercNum($this, $item, $discount_data, $discountLevel, $item->quantity));
 					}
 				}
 			}

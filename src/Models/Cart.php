@@ -68,11 +68,14 @@ class Cart extends Model implements CartContract, Adjustable
 
 	public function cartInit(bool $override_state = false)
 	{
+		$itemsWereUnfolded = false;
+
 		if ($this->state->isRequiresUpdate()) {
 			$this->resetState();
 			$this->buildCartGlobals();
 			$this->unfoldCartItemsForDiscounts();
 			$this->load('items');
+			$itemsWereUnfolded = true;
 		}
 
 		foreach ($this->items as &$item) {
@@ -80,6 +83,18 @@ class Cart extends Model implements CartContract, Adjustable
 		}
 
 		$this->buildCartGlobals();
+
+		if (!$itemsWereUnfolded && $this->hasScalableDiscountItemsWithoutLevel()) {
+			$this->unfoldCartItemsForDiscounts();
+			$this->load('items');
+
+			foreach ($this->items as &$item) {
+				$item->cartItemInit();
+			}
+
+			$this->buildCartGlobals();
+		}
+
 		$this->updateAdjustments();
 	}
 
