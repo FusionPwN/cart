@@ -778,13 +778,28 @@ class Cart extends Model implements CartContract, Adjustable
 	public function outOfStockItems()
 	{
 		$out = collect();
+		$mode = config('plural.stock_check_mode', 'plural');
+		$usePlural = config('plural.active', false)
+			&& $mode !== 'site'
+			&& (request()->routeIs('checkout.summary') || request()->routeIs('checkout.finish'));
+		$pluralItems = collect();
+		$siteItems = $this->items;
 
-		if (config('plural.active', false) && (request()->routeIs('checkout.summary') || request()->routeIs('checkout.finish'))) {
+		if ($usePlural) {
+			if ($mode === 'mixed') {
+				[$pluralItems, $siteItems] = $this->items->partition(fn ($item) => $item->product->plural !== null);
+			} else {
+				$pluralItems = $this->items;
+				$siteItems = collect();
+			}
+		}
+
+		if ($pluralItems->isNotEmpty()) {
 			$plural = App::make(PluralProvider::class);
 
-			$stocks = $plural->verifyStocks($this->items->pluck('product'));
+			$stocks = $plural->verifyStocks($pluralItems->pluck('product'));
 			foreach ($stocks as $key => $stock) {
-				$item = $this->items->where('product.plural.matnr', $key)->first();
+				$item = $pluralItems->where('product.plural.matnr', $key)->first();
 				if (null !== $item) {
 					if ($stock <= 0) {
 						$item->out_of_stock = true;
@@ -795,11 +810,13 @@ class Cart extends Model implements CartContract, Adjustable
 					}
 				}
 			}
-		} else {
+		}
+
+		if ($siteItems->isNotEmpty()) {
 			if (session()->has('list_code')) {
 				$list = Lists::where('code', session()->get('list_code'))->first();
 			}
-			foreach ($this->items as $item) {
+			foreach ($siteItems as $item) {
 				if (!$item->product->isOnStock()) {
 					$item->out_of_stock = true;
 					$out->add($item);
